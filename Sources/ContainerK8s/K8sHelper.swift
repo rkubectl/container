@@ -24,7 +24,14 @@ import Logging
 // MARK: - K8sHelper
 
 public struct K8sHelper {
+    // Keep the upstream ownership label so this helper can manage clusters
+    // created by the standard Kubernetes plugin as well.
     public static let pluginName: String = "k8s"
+    private static let compatiblePluginNames: Set<String> = ["rosettaless-k8s"]
+
+    static func ownsCluster(pluginLabel: String?) -> Bool {
+        pluginLabel == pluginName || compatiblePluginNames.contains(pluginLabel ?? "")
+    }
     public static let defaultName: String = "k8s-dev"
     public static let controlPlaneRoleName: String = "control-plane"
     public static let workerRoleName: String = "worker"
@@ -36,7 +43,26 @@ public struct K8sHelper {
         return "\(max(gb, 2))g"
     }
 
-    public static let nodeImage = "docker.io/kindest/node:v1.35.5@sha256:ce977ae6d65918d0b58a5f8b5e940429c2ce42fa3a5619ec2bbc60b949c0ac95"
+    private static let defaultKubernetesVersion = "v1.36.1"
+    private static let defaultNodeImage = "docker.io/kindest/node:v1.36.1@sha256:3489c7674813ba5d8b1a9977baea8a6e553784dab7b84759d1014dbd78f7ebd5"
+
+    public static let supportedNodeImages: [String: String] = [
+        defaultKubernetesVersion: defaultNodeImage,
+        "v1.37.0": "docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
+    ]
+
+    public static let nodeImage = defaultNodeImage
+
+    public static func nodeImage(for kubernetesVersion: String) throws -> String {
+        guard let nodeImage = supportedNodeImages[kubernetesVersion] else {
+            let supportedVersions = supportedNodeImages.keys.sorted().joined(separator: ", ")
+            throw ContainerizationError(
+                .invalidArgument,
+                message: "unsupported Kubernetes version \(kubernetesVersion); supported versions: \(supportedVersions)"
+            )
+        }
+        return nodeImage
+    }
     static let kubeconfigPath = "/etc/kubernetes/admin.conf"
     static let kubeconfigEnv = "KUBECONFIG=/etc/kubernetes/admin.conf"
     static let kubectlPath = "/bin/kubectl"

@@ -48,8 +48,14 @@ public struct K8sCreate: AsyncParsableCommand {
     @OptionGroup(title: "Image fetch options")
     var imageFetchFlags: Flags.ImageFetch
 
-    @Option(help: "Node image reference (default: \(K8sHelper.nodeImage))")
-    var nodeImage: String = K8sHelper.nodeImage
+    @Option(
+        name: .long,
+        help: "Kubernetes version (supported: \(K8sHelper.supportedNodeImages.keys.sorted().joined(separator: ", ")))"
+    )
+    var kubernetesVersion: String = "v1.36.1"
+
+    @Option(help: "Explicit node image reference; overrides --kubernetes-version")
+    var nodeImage: String?
 
     public func run() async throws {
         LoggingSystem.bootstrap { _ in StderrLogHandler() }
@@ -77,6 +83,7 @@ public struct K8sCreate: AsyncParsableCommand {
         let containerSystemConfig: ContainerSystemConfig = try await ConfigurationLoader.load()
         let fqdn = K8sHelper.fqdn(for: name, domain: containerSystemConfig.dns.domain)
 
+        let nodeImage = try nodeImage ?? K8sHelper.nodeImage(for: kubernetesVersion)
         let provisioner = try LinuxNodeProvisioner(
             clusterName: name,
             roles: [StandardRoles.controlPlane, StandardRoles.worker],
@@ -103,7 +110,7 @@ public struct K8sCreate: AsyncParsableCommand {
             try await K8sHelper.bootstrapControlPlane(
                 nodeID: name, apiServerSANs: sans, advertiseAddress: vmIP,
                 schedulable: provisioner.roles.contains(StandardRoles.worker),
-                client: client, log: log)
+                nodeImage: nodeImage, client: client, log: log)
 
             progress.set(description: "Waiting for cluster to be ready")
             try await K8sHelper.waitForReady(containerId: name, client: client, log: log)

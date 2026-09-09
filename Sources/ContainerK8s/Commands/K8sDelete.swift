@@ -40,7 +40,7 @@ public struct K8sDelete: AsyncParsableCommand {
         let client = ContainerClient()
 
         if let container = try? await client.get(id: name) {
-            guard container.configuration.labels[ResourceLabelKeys.plugin] == K8sHelper.pluginName else {
+            guard K8sHelper.ownsCluster(pluginLabel: container.configuration.labels[ResourceLabelKeys.plugin]) else {
                 log.error("container is not a k8s cluster, refusing delete", metadata: ["name": "\(name)"])
                 throw ContainerizationError(.invalidArgument, message: "\(name) is not a k8s cluster")
             }

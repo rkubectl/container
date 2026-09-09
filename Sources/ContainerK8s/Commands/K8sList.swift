@@ -32,9 +32,14 @@ public struct K8sList: AsyncParsableCommand {
     public func run() async throws {
         LoggingSystem.bootstrap { _ in StderrLogHandler() }
 
-        let snapshots = try await ContainerClient().list(
-            filters: ContainerListFilters(labels: [ResourceLabelKeys.plugin: K8sHelper.pluginName])
-        )
+        let client = ContainerClient()
+        let pluginNames = [K8sHelper.pluginName, "rosettaless-k8s"]
+        var snapshots: [ContainerSnapshot] = []
+        for pluginName in pluginNames {
+            snapshots += try await client.list(
+                filters: ContainerListFilters(labels: [ResourceLabelKeys.plugin: pluginName])
+            )
+        }
         let rows = K8sHelper.buildK8sRows(from: snapshots)
         print(K8sHelper.renderTable(rows))
     }

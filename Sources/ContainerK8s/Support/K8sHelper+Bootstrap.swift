@@ -35,12 +35,16 @@ extension K8sHelper {
 
     static func bootstrapControlPlane(
         nodeID: String, apiServerSANs: [String], advertiseAddress: String,
-        schedulable: Bool, client: ContainerClient, log: Logger
+        schedulable: Bool, nodeImage: String, client: ContainerClient, log: Logger
     ) async throws {
-        let configYAML = initConfigYAML(advertiseAddress: advertiseAddress, certSANs: apiServerSANs)
+        let configYAML = initConfigYAML(
+            advertiseAddress: advertiseAddress,
+            certSANs: apiServerSANs,
+            kubernetesVersion: kubernetesVersion(for: nodeImage)
+        )
         var r = try await execCapture(
             containerId: nodeID, executable: "/bin/sh",
-            arguments: ["-c", "cat > /etc/kubernetes/kubeadm-config.yaml <<'EOF'\n\(configYAML)\nEOF"],
+            arguments: ["-c", "mkdir -p /kind /etc/kubernetes && cat > /kind/kubeadm.conf <<'EOF'\n\(configYAML)\nEOF\ncp /kind/kubeadm.conf /etc/kubernetes/kubeadm-config.yaml"],
             client: client)
         guard r.code == 0 else {
             throw ContainerizationError(.internalError, message: "write kubeadm config failed on \(nodeID): \(r.output)")
@@ -135,7 +139,11 @@ extension K8sHelper {
         """
     }
 
-    private static func initConfigYAML(advertiseAddress: String, certSANs: [String]) -> String {
+    private static func initConfigYAML(
+        advertiseAddress: String,
+        certSANs: [String],
+        kubernetesVersion: String
+    ) -> String {
         let sans = certSANs.map { "  - \($0)" }.joined(separator: "\n")
         return """
             apiVersion: kubeadm.k8s.io/v1beta4
@@ -148,7 +156,7 @@ extension K8sHelper {
             ---
             apiVersion: kubeadm.k8s.io/v1beta4
             kind: ClusterConfiguration
-            kubernetesVersion: \(kubernetesVersion())
+            kubernetesVersion: \(kubernetesVersion)
             networking:
               podSubnet: \(podSubnet)
             apiServer:
@@ -162,9 +170,9 @@ extension K8sHelper {
             """
     }
 
-    private static func kubernetesVersion() -> String {
+    private static func kubernetesVersion(for nodeImage: String) -> String {
         let nameAndTag = nodeImage.split(separator: "@").first.map(String.init) ?? nodeImage
-        guard let ref = try? Reference.parse(nameAndTag), let tag = ref.tag else { return "v1.35" }
+        guard let ref = try? Reference.parse(nameAndTag), let tag = ref.tag else { return "v1.36" }
         return tag
     }
 }

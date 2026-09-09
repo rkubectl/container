@@ -60,7 +60,7 @@ public struct K8sLoadImage: AsyncParsableCommand {
 
         // Guard: refuse to operate on a container not owned by this plugin.
         let container = try await client.get(id: name)
-        guard container.configuration.labels[ResourceLabelKeys.plugin] == K8sHelper.pluginName else {
+        guard K8sHelper.ownsCluster(pluginLabel: container.configuration.labels[ResourceLabelKeys.plugin]) else {
             log.error("container is not a k8s cluster, refusing image load", metadata: ["name": "\(name)"])
             throw ContainerizationError(.invalidArgument, message: "\(name) is not a k8s cluster")
         }
@@ -96,13 +96,20 @@ public struct K8sLoadImage: AsyncParsableCommand {
                 message: "ctr import exited \(importCode) on \(name)")
         }
 
-        // Tag with the fully-qualified docker.io/library/ name that kubelet expects,
-        // but only for short (unqualified) references.
-        if fq != image {
-            log.info("Tagging image for kubelet", metadata: ["short": "\(image)", "fq": "\(fq)"])
+        // CRI resolves a short image name as docker.io/library/<name>. Keep the
+        // imported reference as well, but add that canonical alias for kubelet.
+        let kubeletReference: String
+        if K8sHelper.isShortName(image) {
+            let repository = fq.contains("/") ? fq : "library/\(fq)"
+            kubeletReference = "docker.io/\(repository)"
+        } else {
+            kubeletReference = fq
+        }
+        if kubeletReference != fq {
+            log.info("Tagging image for kubelet", metadata: ["source": "\(fq)", "target": "\(kubeletReference)"])
             let tagConfig = ProcessConfiguration(
                 executable: Self.ctrPath,
-                arguments: ["--namespace", "k8s.io", "images", "tag", fq, image],
+                arguments: ["--namespace", "k8s.io", "images", "tag", fq, kubeletReference],
                 environment: [],
                 terminal: false
             )

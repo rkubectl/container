@@ -35,7 +35,7 @@ extension K8sHelper {
         log.info("Fetching kubeconfig", metadata: ["cluster": "\(containerId)"])
 
         let container = try await client.get(id: containerId)
-        guard container.configuration.labels[ResourceLabelKeys.plugin] == pluginName else {
+        guard ownsCluster(pluginLabel: container.configuration.labels[ResourceLabelKeys.plugin]) else {
             log.error("container is not a k8s cluster, refusing config fetch", metadata: ["name": "\(containerId)"])
             throw ContainerizationError(.invalidArgument, message: "\(containerId) is not a k8s cluster")
         }

@@ -72,6 +72,36 @@ private func makeWorker(_ id: String, cpus: Int = max(fixtureDefaultCPUs / 2, 1)
     try makeSnapshot(id: id, role: "worker", cpus: cpus, memoryMiB: memoryMiB)
 }
 
+// MARK: - Versioned node images
+
+@Suite("K8sHelper versioned node images")
+struct VersionedNodeImageTests {
+    @Test func v136ImageIsPinned() throws {
+        let image = try K8sHelper.nodeImage(for: "v1.36.1")
+
+        #expect(image.starts(with: "docker.io/kindest/node:v1.36.1@sha256:"))
+    }
+
+    @Test func v137ImageIsPinned() throws {
+        let image = try K8sHelper.nodeImage(for: "v1.37.0")
+
+        #expect(image.starts(with: "docker.io/kindest/node:v1.37.0@sha256:"))
+    }
+
+    @Test func unsupportedVersionIsRejected() {
+        #expect(throws: (any Error).self) {
+            _ = try K8sHelper.nodeImage(for: "v1.38.0")
+        }
+    }
+
+    @Test func acceptsStandardAndLegacyOwnershipLabels() {
+        #expect(K8sHelper.ownsCluster(pluginLabel: "k8s"))
+        #expect(K8sHelper.ownsCluster(pluginLabel: "rosettaless-k8s"))
+        #expect(!K8sHelper.ownsCluster(pluginLabel: "unrelated"))
+        #expect(!K8sHelper.ownsCluster(pluginLabel: nil))
+    }
+}
+
 // MARK: - K8sNodeResource header / row shape
 
 @Suite("K8sNodeResource")

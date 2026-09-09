@@ -20,31 +20,31 @@ import ContainerVersion
 
 public struct K8sCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
-        commandName: "k8s",
-        abstract: "Manage local Kubernetes development clusters (EXPERIMENTAL)",
+        commandName: "k8s-versioned",
+        abstract: "Manage version-selectable native Kubernetes development clusters",
         discussion: """
             EXAMPLES:
               Create a cluster by name and list clusters:
-                $ container k8s create --name my-cluster
-                $ container k8s list
+                $ container k8s-versioned create --name my-cluster
+                $ container k8s-versioned list
 
               Switch between clusters:
-                $ container k8s create --name second-cluster
+                $ container k8s-versioned create --name second-cluster
                 $ kubectl config use-context second-cluster
                 $ kubectl config use-context my-cluster
 
               Write the cluster context to an alternate configuration file:
-                $ container k8s write-config --name my-cluster --kubeconfig ~/.kube/my-cluster.kubeconfig
+                $ container k8s-versioned write-config --name my-cluster --kubeconfig ~/.kube/my-cluster.kubeconfig
                 $ KUBECONFIG=~/.kube/my-cluster.kubeconfig kubectl cluster-info
 
               Load a local image into the cluster and run it:
                 $ container image pull docker.io/library/hello-world:latest
                 $ container image tag docker.io/library/hello-world:latest registry.example.com/max_mustermann/my-hello-world:latest
-                $ container k8s load-image --name my-cluster registry.example.com/max_mustermann/my-hello-world:latest
+                $ container k8s-versioned load-image --name my-cluster registry.example.com/max_mustermann/my-hello-world:latest
                 $ kubectl run hello-job --image=registry.example.com/max_mustermann/my-hello-world:latest --image-pull-policy=Never --restart=Never --attach --rm -i
 
               Stop and delete the cluster:
-                $ container k8s delete --name my-cluster
+                $ container k8s-versioned delete --name my-cluster
             """,
         version: ReleaseVersion.singleLine(appName: "k8s"),
         subcommands: [

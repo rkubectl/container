@@ -100,7 +100,7 @@ public struct LinuxNodeProvisioner: NodeProvisioner {
             readOnly: false,
             readonlyPaths: [],
             remove: remove,
-            rosetta: true,
+            rosetta: false,
             runtime: nil,
             ssh: false,
             shmSize: nil,

@@ -91,6 +91,8 @@ To retain your user data so that it is available should you reinstall later, run
 - Read a brief description and [technical overview](./docs/technical-overview.md) of `container`.
 - Browse the [full command reference](./docs/command-reference.md).
 - [Build and run](./BUILDING.md) `container` on your own development system.
+- For this fork's Rosetta-free DRA validation helper, read the
+  [`k8s-versioned` guide](./docs/k8s-versioned.md).
 - View the project [API documentation](https://apple.github.io/container/documentation/).
 
 ## Contributing
