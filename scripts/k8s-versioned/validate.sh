@@ -1,0 +1,139 @@
+#!/bin/bash
+# Copyright © 2026 Apple Inc. and the container project authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Opt-in: creates/reuses two development profiles and exercises real restarts.
+# No DRA checkout or shared host kubeconfig is needed. See docs/k8s-versioned.md.
+set -euo pipefail
+repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+cd "$repo_root"
+validation_version=both
+if [[ $# != 0 ]]; then
+    if [[ $# != 2 || $1 != --kubernetes-version || ( $2 != v1.36.1 && $2 != v1.37.0 ) ]]; then
+        printf 'Usage: bash scripts/k8s-versioned/validate.sh [--kubernetes-version v1.36.1|v1.37.0]\n' >&2
+        exit 2
+    fi
+    validation_version=$2
+fi
+for tool in container kubectl jq; do command -v "$tool" >/dev/null; done
+upstream_version=$(< scripts/k8s-versioned/upstream-version)
+server_version=$(container system status | awk '$1 == "server.version" {print $2}')
+[[ "$server_version" == "$upstream_version" ]] || { printf 'Expected running Container %s, found %s\n' "$upstream_version" "$server_version" >&2; exit 1; }
+container k8s-versioned start --help >/dev/null
+profile136=${K8S_VERSIONED_V136_CLUSTER:-k8s-versioned-validation-136}
+profile137=${K8S_VERSIONED_V137_CLUSTER:-k8s-versioned-validation-137}
+[[ "$profile136" != "$profile137" ]] || { printf 'Profile names must differ.\n' >&2; exit 1; }
+ns=k8s-versioned-validation
+image=docker.io/library/busybox:1.36.1
+
+snapshot() {
+    container list --all --format json | jq -c --arg id "$1" '[.[] | select(.id == $id)]'
+}
+state() { snapshot "$1" | jq -r 'if length == 0 then "missing" else .[0].status.state end'; }
+assert_native() {
+    snapshot "$1" | jq -e 'length == 1 and (.[0].configuration |
+        .rosetta == false and .platform.os == "linux" and .platform.architecture == "arm64" and
+        (.labels["com.apple.container.plugin"] == "k8s" or .labels["com.apple.container.plugin"] == "rosettaless-k8s") and
+        .labels["com.apple.container.resource.role"] == "control-plane,worker")' >/dev/null
+}
+stop_profile() {
+    if [[ $(state "$1") == running ]]; then container stop "$1"; fi
+}
+# Never stop an unrelated running Kubernetes profile to make room for a test.
+other_running=$(container list --all --format json | jq -r --arg p136 "$profile136" --arg p137 "$profile137" '
+    .[] | select(.status.state == "running" and .id != $p136 and .id != $p137) |
+    select(.configuration.labels["com.apple.container.plugin"] == "k8s" or .configuration.labels["com.apple.container.plugin"] == "rosettaless-k8s") | .id')
+[[ -z "$other_running" ]] || { printf 'Stop unrelated Kubernetes profiles explicitly before validation: %s\n' "$other_running" >&2; exit 1; }
+initial136=$(state "$profile136")
+initial137=$(state "$profile137")
+for profile in "$profile136" "$profile137"; do
+    if [[ $(state "$profile") != missing ]]; then assert_native "$profile"; fi
+done
+validation_tmp=$(mktemp -d -t k8s-versioned-validation)
+export KUBECONFIG="$validation_tmp/kubeconfig"
+cleanup() {
+    local result=$?
+    local restore_result=0
+    trap - EXIT
+    set +e
+    stop_profile "$profile137" || restore_result=1
+    stop_profile "$profile136" || restore_result=1
+    if [[ "$initial136" == running ]]; then container k8s-versioned start --name "$profile136" || restore_result=1; fi
+    if [[ "$initial137" == running ]]; then container k8s-versioned start --name "$profile137" || restore_result=1; fi
+    rm -f "$validation_tmp/kubeconfig"
+    rmdir "$validation_tmp"
+    if [[ $result == 0 && $restore_result != 0 ]]; then result=1; fi
+    exit "$result"
+}
+trap cleanup EXIT
+container image pull --platform linux/arm64 "$image"
+
+kube() { kubectl --context "$active_profile" --request-timeout=190s "$@"; }
+check_network() {
+    local probe="restart-probe-$(date -u +%s)-$RANDOM"
+    kube -n "$ns" run "$probe" --image="$image" --image-pull-policy=Never --restart=Never \
+        --command -- sh -ec 'test "$(wget -qO- http://restart-server.k8s-versioned-validation.svc.cluster.local:8080)" = k8s-versioned-ok'
+    kube -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$probe" --timeout=90s
+    kube -n "$ns" delete "pod/$probe" --wait=true
+}
+check_profile() {
+    local profile=$1 expected=$2 other=$3
+    local marker_uid current_uid actual cycle patch
+    active_profile=$profile
+    stop_profile "$other"
+    if [[ $(state "$profile") == missing ]]; then
+        container k8s-versioned create --name "$profile" --kubernetes-version "$expected" --cpus 2 --memory 4g
+    fi
+    assert_native "$profile"
+    container k8s-versioned start --name "$profile"
+    actual=$(kube version -o json | jq -r '.serverVersion.gitVersion')
+    [[ "$actual" == "$expected" ]] || { printf '%s: expected %s, found %s\n' "$profile" "$expected" "$actual" >&2; exit 1; }
+    container k8s-versioned load-image --name "$profile" "$image"
+    kube apply -f scripts/k8s-versioned/workload.yaml
+    if ! kube -n "$ns" get configmap restart-marker >/dev/null 2>&1; then
+        kube -n "$ns" create configmap restart-marker --from-literal=purpose=preserve-cluster-across-restarts
+    fi
+    marker_uid=$(kube -n "$ns" get configmap restart-marker -o jsonpath='{.metadata.uid}')
+    kube -n "$ns" rollout status deployment/restart-server --timeout=180s
+    check_network
+    for cycle in 1 2; do
+        if [[ $cycle == 2 ]]; then
+            # Force the stale-endpoint case even if the VM gets the same IP.
+            patch=$(kube -n kube-system get configmap kube-proxy -o json | jq -ce '
+                {metadata: {resourceVersion: .metadata.resourceVersion}, data: {"kubeconfig.conf":
+                (.data["kubeconfig.conf"] | sub("https://[0-9.]+:6443"; "https://192.0.2.1:6443"))}}')
+            kube -n kube-system patch configmap kube-proxy --type=merge -p "$patch"
+        fi
+        stop_profile "$profile"
+        container k8s-versioned start --name "$profile"
+        assert_native "$profile"
+        actual=$(kube version -o json | jq -r '.serverVersion.gitVersion')
+        [[ "$actual" == "$expected" ]]
+        current_uid=$(kube -n "$ns" get configmap restart-marker -o jsonpath='{.metadata.uid}')
+        [[ "$current_uid" == "$marker_uid" ]] || { printf 'Cluster marker changed across restart.\n' >&2; exit 1; }
+        kube -n "$ns" rollout status deployment/restart-server --timeout=180s
+        check_network
+        printf 'PASS %s %s restart cycle %s: native, persistent marker, DNS and Service traffic\n' "$profile" "$expected" "$cycle"
+    done
+    # An already-running start must also succeed without recreating the cluster.
+    container k8s-versioned start --name "$profile"
+    stop_profile "$profile"
+}
+if [[ "$validation_version" == both || "$validation_version" == v1.36.1 ]]; then
+    check_profile "$profile136" v1.36.1 "$profile137"
+fi
+if [[ "$validation_version" == both || "$validation_version" == v1.37.0 ]]; then
+    check_profile "$profile137" v1.37.0 "$profile136"
+fi
+printf 'PASS Container %s (%s): image loading, two restart cycles per selected profile, stale-endpoint recovery and idempotent start.\n' "$upstream_version" "$validation_version"

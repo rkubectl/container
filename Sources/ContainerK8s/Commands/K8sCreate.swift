@@ -57,6 +57,9 @@ public struct K8sCreate: AsyncParsableCommand {
     @Option(help: "Explicit node image reference; overrides --kubernetes-version")
     var nodeImage: String?
 
+    @Option(name: .long, help: "Optional path to a CNI manifest to apply.")
+    var cni: String?
+
     public func run() async throws {
         LoggingSystem.bootstrap { _ in StderrLogHandler() }
         let log = Logger(label: K8sHelper.pluginName)
@@ -64,6 +67,16 @@ public struct K8sCreate: AsyncParsableCommand {
         guard ManagedContainer.nameValid(name) else {
             throw ContainerizationError(.invalidArgument, message: "cluster name \(name) is not a valid container ID")
         }
+
+        if let cni {
+            guard FileManager.default.fileExists(atPath: cni) else {
+                throw ContainerizationError(.invalidArgument, message: "CNI manifest not found at \(cni)")
+            }
+        }
+
+        // Fail before provisioning the node VM.
+        let nodeImage = try nodeImage ?? K8sHelper.nodeImage(for: kubernetesVersion)
+        _ = try K8sHelper.kubernetesVersion(nodeImage: nodeImage)
 
         let isTTY = isatty(FileHandle.standardError.fileDescriptor) == 1
         let progressConfig = try ProgressConfig(
@@ -83,7 +96,6 @@ public struct K8sCreate: AsyncParsableCommand {
         let containerSystemConfig: ContainerSystemConfig = try await ConfigurationLoader.load()
         let fqdn = K8sHelper.fqdn(for: name, domain: containerSystemConfig.dns.domain)
 
-        let nodeImage = try nodeImage ?? K8sHelper.nodeImage(for: kubernetesVersion)
         let provisioner = try LinuxNodeProvisioner(
             clusterName: name,
             roles: [StandardRoles.controlPlane, StandardRoles.worker],
@@ -108,9 +120,10 @@ public struct K8sCreate: AsyncParsableCommand {
             progress.set(description: "Running kubeadm init")
             try await K8sHelper.prepareNode(nodeID: name, client: client, log: log)
             try await K8sHelper.bootstrapControlPlane(
-                nodeID: name, apiServerSANs: sans, advertiseAddress: vmIP,
+                nodeID: name, nodeImage: nodeImage, apiServerSANs: sans, advertiseAddress: vmIP,
                 schedulable: provisioner.roles.contains(StandardRoles.worker),
-                nodeImage: nodeImage, client: client, log: log)
+                cniManifestPath: cni,
+                client: client, log: log)
 
             progress.set(description: "Waiting for cluster to be ready")
             try await K8sHelper.waitForReady(containerId: name, client: client, log: log)

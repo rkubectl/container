@@ -1,0 +1,49 @@
+# Copyright © 2026 Apple Inc. and the container project authors.
+# Licensed under the Apache License, Version 2.0.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: k8s-versioned-validation
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: restart-server
+  namespace: k8s-versioned-validation
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: restart-server
+  template:
+    metadata:
+      labels:
+        app: restart-server
+    spec:
+      containers:
+        - name: server
+          image: docker.io/library/busybox:1.36.1
+          imagePullPolicy: Never
+          command: [sh, -ec]
+          args:
+            - mkdir -p /tmp/www; printf 'k8s-versioned-ok\n' > /tmp/www/index.html; exec httpd -f -p 8080 -h /tmp/www
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            initialDelaySeconds: 1
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: restart-server
+  namespace: k8s-versioned-validation
+spec:
+  selector:
+    app: restart-server
+  ports:
+    - port: 8080
+      targetPort: 8080

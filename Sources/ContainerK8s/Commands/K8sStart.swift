@@ -27,7 +27,7 @@ public struct K8sStart: AsyncParsableCommand {
 
     public static let configuration = CommandConfiguration(
         commandName: "start",
-        abstract: "Start a stopped Kubernetes cluster"
+        abstract: "Start a pinned native single-node development cluster"
     )
 
     @Option(name: .long, help: "Cluster name (default: \(K8sHelper.defaultName))")
@@ -40,34 +40,25 @@ public struct K8sStart: AsyncParsableCommand {
         let client = ContainerClient()
         let container = try await client.get(id: name)
 
-        guard K8sHelper.ownsCluster(pluginLabel: container.configuration.labels[ResourceLabelKeys.plugin]) else {
-            log.error("container is not a k8s cluster, refusing start", metadata: ["name": "\(name)"])
-            throw ContainerizationError(.invalidArgument, message: "\(name) is not a k8s cluster")
-        }
+        let expectedVersion = try K8sHelper.validateRestartConfiguration(container.configuration)
 
-        if container.status == .running {
-            print(name)
-            return
+        if container.status != .running {
+            let io = try ProcessIO.create(tty: false, interactive: false, detach: true)
+            defer { try? io.close() }
+            let process = try await client.bootstrap(id: name, stdio: io.stdio)
+            try await process.start()
+            try io.closeAfterStart()
         }
-
-        let io = try ProcessIO.create(tty: false, interactive: false, detach: true)
-        defer { try? io.close() }
-        let process = try await client.bootstrap(id: name, stdio: io.stdio)
-        try await process.start()
-        try io.closeAfterStart()
 
         try await K8sHelper.waitForNodeBooted(containerId: name, client: client, log: log)
+        try await K8sHelper.recoverRestartedNode(containerId: name, expectedVersion: expectedVersion, client: client, log: log)
         try await K8sHelper.waitForReady(containerId: name, client: client, log: log)
 
-        do {
-            let fqdn = await K8sHelper.detectFQDN(name: name)
-            let rawConfig = try await K8sHelper.fetchConfig(containerId: name, client: client, log: log)
-            let config = try await K8sHelper.transformConfig(rawConfig, containerId: name, fqdn: fqdn, client: client)
-            try K8sHelper.mergeConfig(config, containerId: name, log: log)
-        } catch {
-            log.warning("failed to write kubeconfig", metadata: ["name": "\(name)", "error": "\(error)"])
-            log.info("cluster is running; use 'container k8s write-config --name \(name)' to write the kubeconfig")
-        }
+        // A restart is successful only after the sanitized host configuration is written.
+        let fqdn = await K8sHelper.detectFQDN(name: name)
+        let rawConfig = try await K8sHelper.fetchConfig(containerId: name, client: client, log: log)
+        let config = try await K8sHelper.transformConfig(rawConfig, containerId: name, fqdn: fqdn, client: client)
+        try K8sHelper.mergeConfig(config, containerId: name, log: log)
 
         print(name)
     }
