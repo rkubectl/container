@@ -28,14 +28,19 @@ if [[ $# != 0 ]]; then
 fi
 for tool in container kubectl jq; do command -v "$tool" >/dev/null; done
 upstream_version=$(< scripts/k8s-versioned/upstream-version)
+client_version=$(container --version | awk '{print $4}')
 server_version=$(container system status | awk '$1 == "server.version" {print $2}')
-[[ "$server_version" == "$upstream_version" ]] || { printf 'Expected running Container %s, found %s\n' "$upstream_version" "$server_version" >&2; exit 1; }
+[[ "$client_version" == "$upstream_version" && "$server_version" == "$upstream_version" ]] || { printf 'Expected Container CLI/server %s, found %s/%s\n' "$upstream_version" "$client_version" "$server_version" >&2; exit 1; }
+helper_version=$(container k8s-versioned --version | awk '{print $3}')
+[[ "$helper_version" == "${upstream_version}-k8s-versioned" ]] || { printf 'Rebuild helper for Container %s; found %s\n' "$upstream_version" "$helper_version" >&2; exit 1; }
 container k8s-versioned start --help >/dev/null
 profile136=${K8S_VERSIONED_V136_CLUSTER:-k8s-versioned-validation-136}
 profile137=${K8S_VERSIONED_V137_CLUSTER:-k8s-versioned-validation-137}
 [[ "$profile136" != "$profile137" ]] || { printf 'Profile names must differ.\n' >&2; exit 1; }
 ns=k8s-versioned-validation
 image=docker.io/library/busybox:1.36.1
+# A short name exercises CRI normalization, including locally built image names.
+probe_image=${K8S_VERSIONED_PROBE_IMAGE:-busybox:1.36.1}
 
 snapshot() {
     container list --all --format json | jq -c --arg id "$1" '[.[] | select(.id == $id)]'
@@ -82,9 +87,18 @@ container image pull --platform linux/arm64 "$image"
 kube() { kubectl --context "$active_profile" --request-timeout=190s "$@"; }
 check_network() {
     local probe="restart-probe-$(date -u +%s)-$RANDOM"
-    kube -n "$ns" run "$probe" --image="$image" --image-pull-policy=Never --restart=Never \
-        --command -- sh -ec 'test "$(wget -qO- http://restart-server.k8s-versioned-validation.svc.cluster.local:8080)" = k8s-versioned-ok'
-    kube -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$probe" --timeout=90s
+    kube -n "$ns" run "$probe" --image="$probe_image" --image-pull-policy=Never --restart=Never \
+        --overrides='{"spec":{"activeDeadlineSeconds":75}}' \
+        --command -- sh -ec '
+            for attempt in $(seq 1 30); do
+                if [ "$(wget -T 2 -qO- http://restart-server.k8s-versioned-validation.svc.cluster.local:8080)" = k8s-versioned-ok ]; then exit 0; fi
+                sleep 2
+            done
+            exit 1'
+    if ! kube -n "$ns" wait --for=jsonpath='{.status.phase}'=Succeeded "pod/$probe" --timeout=90s; then
+        kube -n "$ns" logs "$probe" || true
+        return 1
+    fi
     kube -n "$ns" delete "pod/$probe" --wait=true
 }
 check_profile() {
@@ -100,6 +114,7 @@ check_profile() {
     actual=$(kube version -o json | jq -r '.serverVersion.gitVersion')
     [[ "$actual" == "$expected" ]] || { printf '%s: expected %s, found %s\n' "$profile" "$expected" "$actual" >&2; exit 1; }
     container k8s-versioned load-image --name "$profile" "$image"
+    container k8s-versioned load-image --name "$profile" "$probe_image"
     kube apply -f scripts/k8s-versioned/workload.yaml
     if ! kube -n "$ns" get configmap restart-marker >/dev/null 2>&1; then
         kube -n "$ns" create configmap restart-marker --from-literal=purpose=preserve-cluster-across-restarts

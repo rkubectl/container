@@ -1,3 +1,3 @@
-abstract = "Version-selectable native Kubernetes development cluster management"
-author = "Local DRA validation helper, derived from Apple Container 1.4.1"
+abstract = "Version-selectable native Kubernetes development cluster management (EXPERIMENTAL)"
+author = "Native validation helper, derived from Apple Container"
 version = 0.1

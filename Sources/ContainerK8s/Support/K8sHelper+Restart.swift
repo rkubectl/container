@@ -74,8 +74,8 @@ extension K8sHelper {
             && node.status.conditions.contains { $0.type == "Ready" && $0.status == "True" }
     }
 
-    /// kind updates its component kubeconfigs, but omits admin.conf. Preserve
-    /// kubeadm's credentials and change only the server using client-go's editor.
+    /// Legacy kind entrypoints omit admin.conf; 1.6.0's entrypoint updates it.
+    /// Keep an idempotent repair for both without replacing kubeadm credentials.
     static func restartedAdminArguments(_ config: KubeConfig, address: String) throws -> [String] {
         guard config.clusters.count == 1, config.clusters.first?.name == "kubernetes" else {
             throw ContainerizationError(.invalidArgument, message: "unexpected admin.conf cluster shape; refusing restart repair")
