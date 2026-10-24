@@ -1,6 +1,11 @@
 # Maintaining the k8s-versioned fork
 
 This repository carries a native Apple Container Kubernetes development helper.
+The primary command is `container cluster-versioned`; `container k8s-versioned` is its
+compatibility alias. Keep both on the same executable/resources, preserving
+the previous extension under `.local/cluster-plugin-backups/` before replacing
+it. Never overwrite the bundled upstream `container cluster` plugin. The Git
+branch and maintenance directory remain `k8s-versioned`.
 Before updating it, read [docs/k8s-versioned.md](docs/k8s-versioned.md), including
 the restart contract and update checklist. All maintenance commands and live
 fixtures are under `scripts/k8s-versioned/`; no other repository is required.
@@ -19,6 +24,8 @@ fixtures are under `scripts/k8s-versioned/`; no other repository is required.
   a rebuilt helper does not migrate saved VM entrypoints. For build/image-load
   changes, run `build-smoke.sh` and repeat validation with
   `K8S_VERSIONED_PROBE_IMAGE=k8s-versioned-validation:local`.
+- After signal/client changes, run `signal-smoke.sh` after `build-smoke.sh`.
+  Validate the old command alias with `K8S_VERSIONED_COMMAND=k8s-versioned`.
 - Record the actual test environment and results in the validation section of
   `docs/k8s-versioned.md`; failed or skipped checks are not successful evidence.
 - This fork does not use Beads. Record maintenance decisions and evidence here.

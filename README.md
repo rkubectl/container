@@ -92,7 +92,8 @@ To retain your user data so that it is available should you reinstall later, run
 - Browse the [full command reference](./docs/command-reference.md).
 - [Build and run](./BUILDING.md) `container` on your own development system.
 - For this fork's Rosetta-free DRA validation helper, read the
-  [`k8s-versioned` guide](./docs/k8s-versioned.md).
+  [`cluster-versioned` guide](./docs/k8s-versioned.md) (legacy command alias:
+  `k8s-versioned`).
 - View the project [API documentation](https://apple.github.io/container/documentation/).
 
 ## Contributing
@@ -103,7 +104,7 @@ Contributions to `container` are welcome and encouraged. Please see our [main co
 
 The container project is under active development. Its release versions are product versions, not semantic versions.
 
-The `container` CLI compatibility generally preserves backward compatibility within a major release (not breaking existing scripts), however, there may be the odd case where breaking compatibility may be necessary. **Note:** Features marked *experimental* (for example, the `k8s` subcommand) may change and do not guarantee backward compatibility.
+The `container` CLI compatibility generally preserves backward compatibility within a major release (not breaking existing scripts), however, there may be the odd case where breaking compatibility may be necessary. **Note:** Features marked *experimental* (for example, the `cluster` subcommand) may change and do not guarantee backward compatibility.
 
 The `container-apiserver` XPC API compatibility preserves forward and backward compatibility within a major version.
 Other non-public XPC helpers do not guarantee CLI or API compatibility across different versions.

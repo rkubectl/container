@@ -28,14 +28,37 @@ fi
 export RELEASE_VERSION="${upstream_version}-k8s-versioned"
 export GIT_COMMIT
 GIT_COMMIT=$(git rev-parse HEAD)
-swift build -c release --force-resolved-versions --product k8s
+swift build -c release --force-resolved-versions --product cluster
 build_bin=$(swift build -c release --force-resolved-versions --show-bin-path)
-plugin_root="$(brew --prefix container)/libexec/container-plugins/k8s-versioned"
-mkdir -p "$plugin_root/bin" "$plugin_root/resources"
-install -m 755 "$build_bin/k8s" "$plugin_root/bin/k8s-versioned"
-install -m 644 Sources/Plugins/K8s/config.toml "$plugin_root/config.toml"
-install -m 644 Sources/Plugins/K8s/Resources/kindnet.yaml "$plugin_root/resources/kindnet.yaml"
-codesign --force --sign - --timestamp=none "$plugin_root/bin/k8s-versioned"
+plugins_root="$(brew --prefix container)/libexec/container-plugins"
+plugin_root="$plugins_root/cluster-versioned"
+alias_root="$plugins_root/k8s-versioned"
+staging_root=$(mktemp -d "$plugins_root/.cluster-versioned-stage.XXXXXX")
+mkdir -p "$staging_root/bin" "$staging_root/resources"
+install -m 755 "$build_bin/cluster" "$staging_root/bin/cluster-versioned"
+install -m 644 Sources/Plugins/Cluster/config.toml "$staging_root/config.toml"
+install -m 644 Sources/Plugins/Cluster/Resources/kindnet.yaml "$staging_root/resources/kindnet.yaml"
+ln -s cluster-versioned "$staging_root/bin/k8s-versioned"
+codesign --force --sign - --timestamp=none "$staging_root/bin/cluster-versioned"
+codesign --verify --strict "$staging_root/bin/cluster-versioned"
+# Preserve previous extensions outside the Homebrew Cellar before replacing
+# our command. Never touch bundled cluster. Backups are git-ignored.
+backup_parent="$repo_root/.local/cluster-plugin-backups"
+mkdir -p "$backup_parent"
+backup_root=$(mktemp -d "$backup_parent/${upstream_version}.XXXXXX")
+if [[ -e "$plugin_root" || -L "$plugin_root" ]]; then mv "$plugin_root" "$backup_root/cluster-versioned"; fi
+if [[ -e "$alias_root" || -L "$alias_root" ]]; then
+    if [[ ! -L "$alias_root" || $(readlink "$alias_root") != cluster-versioned ]]; then
+        mv "$alias_root" "$backup_root/k8s-versioned"
+    fi
+fi
+mv "$staging_root" "$plugin_root"
+if [[ ! -L "$alias_root" ]]; then ln -s cluster-versioned "$alias_root"; fi
+primary_version=$(container cluster-versioned --version)
+alias_version=$(container k8s-versioned --version)
+[[ "$primary_version" == "$alias_version" ]] || { printf 'Primary and alias versions differ.\n' >&2; exit 1; }
+printf '%s\n' "$primary_version"
+container cluster-versioned start --help
 container k8s-versioned --version
 container k8s-versioned start --help
-printf 'Installed %s (source %s).\n' "$plugin_root" "$GIT_COMMIT"
+printf 'Installed %s (source %s); legacy alias %s.\nPreserved previous plugins at %s.\n' "$plugin_root" "$GIT_COMMIT" "$alias_root" "$backup_root"

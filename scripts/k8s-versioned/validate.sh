@@ -18,6 +18,8 @@
 set -euo pipefail
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$repo_root"
+helper_command=${K8S_VERSIONED_COMMAND:-cluster-versioned}
+[[ "$helper_command" == cluster-versioned || "$helper_command" == k8s-versioned ]] || { printf 'Unsupported helper command: %s\n' "$helper_command" >&2; exit 2; }
 validation_version=both
 if [[ $# != 0 ]]; then
     if [[ $# != 2 || $1 != --kubernetes-version || ( $2 != v1.36.1 && $2 != v1.37.0 ) ]]; then
@@ -31,9 +33,9 @@ upstream_version=$(< scripts/k8s-versioned/upstream-version)
 client_version=$(container --version | awk '{print $4}')
 server_version=$(container system status | awk '$1 == "server.version" {print $2}')
 [[ "$client_version" == "$upstream_version" && "$server_version" == "$upstream_version" ]] || { printf 'Expected Container CLI/server %s, found %s/%s\n' "$upstream_version" "$client_version" "$server_version" >&2; exit 1; }
-helper_version=$(container k8s-versioned --version | awk '{print $3}')
+helper_version=$(container "$helper_command" --version | awk '{print $3}')
 [[ "$helper_version" == "${upstream_version}-k8s-versioned" ]] || { printf 'Rebuild helper for Container %s; found %s\n' "$upstream_version" "$helper_version" >&2; exit 1; }
-container k8s-versioned start --help >/dev/null
+container "$helper_command" start --help >/dev/null
 profile136=${K8S_VERSIONED_V136_CLUSTER:-k8s-versioned-validation-136}
 profile137=${K8S_VERSIONED_V137_CLUSTER:-k8s-versioned-validation-137}
 [[ "$profile136" != "$profile137" ]] || { printf 'Profile names must differ.\n' >&2; exit 1; }
@@ -49,7 +51,7 @@ state() { snapshot "$1" | jq -r 'if length == 0 then "missing" else .[0].status.
 assert_native() {
     snapshot "$1" | jq -e 'length == 1 and (.[0].configuration |
         .rosetta == false and .platform.os == "linux" and .platform.architecture == "arm64" and
-        (.labels["com.apple.container.plugin"] == "k8s" or .labels["com.apple.container.plugin"] == "rosettaless-k8s") and
+        (.labels["com.apple.container.plugin"] == "cluster" or .labels["com.apple.container.plugin"] == "k8s" or .labels["com.apple.container.plugin"] == "rosettaless-k8s") and
         .labels["com.apple.container.resource.role"] == "control-plane,worker")' >/dev/null
 }
 stop_profile() {
@@ -58,7 +60,7 @@ stop_profile() {
 # Never stop an unrelated running Kubernetes profile to make room for a test.
 other_running=$(container list --all --format json | jq -r --arg p136 "$profile136" --arg p137 "$profile137" '
     .[] | select(.status.state == "running" and .id != $p136 and .id != $p137) |
-    select(.configuration.labels["com.apple.container.plugin"] == "k8s" or .configuration.labels["com.apple.container.plugin"] == "rosettaless-k8s") | .id')
+    select(.configuration.labels["com.apple.container.plugin"] == "cluster" or .configuration.labels["com.apple.container.plugin"] == "k8s" or .configuration.labels["com.apple.container.plugin"] == "rosettaless-k8s") | .id')
 [[ -z "$other_running" ]] || { printf 'Stop unrelated Kubernetes profiles explicitly before validation: %s\n' "$other_running" >&2; exit 1; }
 initial136=$(state "$profile136")
 initial137=$(state "$profile137")
@@ -74,8 +76,8 @@ cleanup() {
     set +e
     stop_profile "$profile137" || restore_result=1
     stop_profile "$profile136" || restore_result=1
-    if [[ "$initial136" == running ]]; then container k8s-versioned start --name "$profile136" || restore_result=1; fi
-    if [[ "$initial137" == running ]]; then container k8s-versioned start --name "$profile137" || restore_result=1; fi
+    if [[ "$initial136" == running ]]; then container "$helper_command" start --name "$profile136" || restore_result=1; fi
+    if [[ "$initial137" == running ]]; then container "$helper_command" start --name "$profile137" || restore_result=1; fi
     rm -f "$validation_tmp/kubeconfig"
     rmdir "$validation_tmp"
     if [[ $result == 0 && $restore_result != 0 ]]; then result=1; fi
@@ -107,14 +109,14 @@ check_profile() {
     active_profile=$profile
     stop_profile "$other"
     if [[ $(state "$profile") == missing ]]; then
-        container k8s-versioned create --name "$profile" --kubernetes-version "$expected" --cpus 2 --memory 4g
+        container "$helper_command" create --name "$profile" --kubernetes-version "$expected" --cpus 2 --memory 4g
     fi
     assert_native "$profile"
-    container k8s-versioned start --name "$profile"
+    container "$helper_command" start --name "$profile"
     actual=$(kube version -o json | jq -r '.serverVersion.gitVersion')
     [[ "$actual" == "$expected" ]] || { printf '%s: expected %s, found %s\n' "$profile" "$expected" "$actual" >&2; exit 1; }
-    container k8s-versioned load-image --name "$profile" "$image"
-    container k8s-versioned load-image --name "$profile" "$probe_image"
+    container "$helper_command" load-image --name "$profile" "$image"
+    container "$helper_command" load-image --name "$profile" "$probe_image"
     kube apply -f scripts/k8s-versioned/workload.yaml
     if ! kube -n "$ns" get configmap restart-marker >/dev/null 2>&1; then
         kube -n "$ns" create configmap restart-marker --from-literal=purpose=preserve-cluster-across-restarts
@@ -131,7 +133,7 @@ check_profile() {
             kube -n kube-system patch configmap kube-proxy --type=merge -p "$patch"
         fi
         stop_profile "$profile"
-        container k8s-versioned start --name "$profile"
+        container "$helper_command" start --name "$profile"
         assert_native "$profile"
         actual=$(kube version -o json | jq -r '.serverVersion.gitVersion')
         [[ "$actual" == "$expected" ]]
@@ -142,7 +144,7 @@ check_profile() {
         printf 'PASS %s %s restart cycle %s: native, persistent marker, DNS and Service traffic\n' "$profile" "$expected" "$cycle"
     done
     # An already-running start must also succeed without recreating the cluster.
-    container k8s-versioned start --name "$profile"
+    container "$helper_command" start --name "$profile"
     stop_profile "$profile"
 }
 if [[ "$validation_version" == both || "$validation_version" == v1.36.1 ]]; then

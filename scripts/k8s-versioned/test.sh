@@ -25,4 +25,4 @@ if [[ $(xcode-select -p) == /Library/Developer/CommandLineTools && -f "$testing_
     testing_macros="$(CDPATH= cd -- "$(dirname -- "$testing_macros")" && pwd)/libTestingMacros.dylib"
     test_flags=(-Xswiftc -load-plugin-library -Xswiftc "$testing_macros")
 fi
-swift test -c release --force-resolved-versions --filter K8sPluginTests ${test_flags[@]+"${test_flags[@]}"}
+swift test -c release --force-resolved-versions --filter 'ClusterPluginTests|ContainerAPIClientTests' ${test_flags[@]+"${test_flags[@]}"}
