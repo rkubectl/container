@@ -2,12 +2,12 @@
 
 The `k8s-versioned` branch maintains a native arm64 Kubernetes development
 helper alongside Apple's upstream `container cluster` plugin. Its upstream baseline
-is **Container 1.6.1**, recorded in
+is **Container 1.7.1**, recorded in
 [`scripts/k8s-versioned/upstream-version`](../scripts/k8s-versioned/upstream-version).
 The primary command is **`container cluster-versioned`**, following upstream's
-1.6.1 terminology without overriding its bundled `container cluster` command.
+1.6.1 and later terminology without overriding its bundled `container cluster` command.
 **`container k8s-versioned` remains a compatibility alias** to the same
-binary and resources. Upstream 1.6.1 still
+binary and resources. Upstream 1.7.1 still
 provisions nodes with Rosetta enabled.
 
 `container cluster-versioned create` always provisions with Rosetta disabled. It
@@ -576,7 +576,7 @@ bash scripts/k8s-versioned/validate.sh --kubernetes-version v1.36.1
 These results validate the bounded development contract above, not production,
 arbitrary CNI/images, multi-node recovery or future Container releases.
 
-### Container 1.7.1 — source integration in progress
+### Container 1.7.1 — 2026-11-08, fresh and retained validation profiles passed
 
 Upstream tag `1.7.1` resolves to `a15b46097aa4c2325da13c1fb5192b9274aab083`.
 Its cluster service owns newly created cluster records, while profiles created
@@ -591,11 +591,49 @@ nodes. This adaptation has not been applied to the DRA checkout.
 The Homebrew 1.7.1 installation inspected on macOS 27.2 lacked the upstream
 `container-core-clusters` and `cluster-hoststore` plugins. Its bundled `cluster`
 resource directory also lacked `cluster-shim`. `container cluster ls --nodes`
-failed with an unavailable XPC service even after restarting Container. Do not
-claim live compatibility from this source integration; service repair and the
-full validation gates remain outstanding. The default (non-shared) image path
+failed with an unavailable XPC service even after restarting Container. The
+isolated upstream service candidates were subsequently installed and verified
+as described in the live evidence below. The default (non-shared) image path
 continues to use `load-image`; `--shared-image-store` requires the additional
 Linux arm64 shim, which has not been built or validated.
+
+#### Live validation — 2026-11-08
+
+- The reviewed merge is local commit `307d502af35ed3b6e9b535ceb5729ba3888ad2f0`,
+  with upstream tag 1.7.1 at `a15b46097aa4c2325da13c1fb5192b9274aab083`.
+  The helper was built and installed from that commit; both command names
+  report `1.7.1-k8s-versioned` and commit `307d502`.
+- The isolated, ad-hoc-signed upstream core-clusters and cluster-hoststore
+  candidates were installed into previously absent Homebrew plugin paths.
+  Backup receipts are in `.local/cluster-plugin-backups/1.7.1-services.HRuR9l`;
+  the helper installer backup `.local/cluster-plugin-backups/1.7.1.1s5ExP` was empty because no old helper was installed in that Cellar.
+  An earlier helper remains in `.local/cluster-plugin-backups/1.6.1.1lb6tF`.
+  After a service restart, upstream cluster listing worked and the host-store
+  socket existed. The bundled `cluster` files matched their pre-install hashes.
+- Host: macOS 27.2 (26B123), CLI/server 1.7.1, Apple Swift 6.4.2,
+  native arm64 and `build.rosetta=false`. The unit gate passed 118 helper
+  tests and 258 client tests. Native build/COPY/RUN and SIGTERM forwarding
+  passed; the latter reached the guest trap and returned 42. Container replaced
+  the stopped builder shim 0.13.2 with 0.13.3 during the build; it was returned
+  to stopped, and old builder cache may need rebuilding.
+- Fresh `k8s-versioned-171-validation-136` and `-137` profiles passed the full
+  primary-command gate for v1.36.1 and v1.37.0, respectively. A second complete
+  gate through `k8s-versioned` reused those retained profiles. Each gate loaded
+  the locally built short-name image, checked workload rollout, DNS and Service
+  traffic, two restart cycles with an unchanged marker UID, forced stale
+  kube-proxy recovery, and already-running start. All four runs verified native
+  linux/arm64 and `rosetta=false`.
+- The pre-existing `dra-upgrade-348-136` and `dra-upgrade-348-137` profiles
+  remained stopped and were not used for the fixture or restart gates. Their
+  existence, stopped state, architecture and `rosetta=false` were checked
+  before and after. They were created before this update, but their live
+  restart/image-load compatibility was not exercised to preserve their DRA
+  workloads. Thus the retained-profile runs above prove reuse of freshly
+  created 1.7.1 profiles, not live migration or restart of a pre-1.7 profile.
+- The selected context remained `dra-validation-advanced-137`, no machines were
+  present, and all four profiles plus the builder ended stopped. No DRA driver
+  acceptance, shared-image-store shim, multi-worker, or custom-CNI recovery was
+  tested. Live evidence covers the bounded single-node helper contract only.
 
 #### VM-free source and build evidence — 2026-11-08
 
@@ -619,8 +657,8 @@ Linux arm64 shim, which has not been built or validated.
 - Shell syntax and fork-only whitespace checks passed. The complete merge
   whitespace check reports trailing whitespace already present in upstream
   generated `cluster-shim` files; these were left unchanged. No live build,
-  signal, profile, alias-discovery, image-load, or restart gate has passed for
-  this update. Service repair and those gates remain required.
+  signal, profile, alias-discovery, image-load, or restart gate had passed at
+  this point; the later live evidence is recorded below.
 
 #### Isolated upstream service candidates — 2026-11-08
 
@@ -643,12 +681,11 @@ are ad-hoc signed and passed strict signature verification:
 
 Both report release 1.7.1 and commit `a15b460`; the matching configuration
 files compare byte-for-byte with the isolated tag. These are locally compiled
-artifacts, not Apple-signed release binaries. Neither has been installed or
-exercised as a live service. The evidence verifies source inputs and native
-build/signature, not reproducibility against an official package or runtime
-compatibility.
+artifacts, not Apple-signed release binaries. The source evidence verifies
+inputs and native build/signature, not reproducibility against an official
+package. Installation and live checks are recorded above.
 
-#### Proposed host repair, pending review
+#### Host repair plan reviewed before installation
 
 1. Prefer a corrected official 1.7.1 package containing all three artifacts. If
    building a temporary local repair, use the exact upstream tag and locked
@@ -680,12 +717,12 @@ compatibility.
    repair artifacts, restoring any backed-up plugin directories (or removing
    only newly added directories), and restarting the previous service set.
 
-This plan has not been executed. Installing a shim into Apple's bundled cluster
-would change that protected tree and is outside this plan; shared-image-store
-requires a separate reviewed packaging approach.
+The two core service candidates were installed after review, as recorded below.
+Installing a shim into Apple's bundled cluster would change that protected tree
+and was not done; shared-image-store requires a separate reviewed approach.
 
-The following is a **proposed, unexecuted** repair procedure for the observed
-Homebrew layout. Recheck all paths, signed artifact hashes, installed package,
+The following is the reviewed repair procedure for the observed Homebrew
+layout, retained for audit. It is not a general-purpose installer. Recheck all paths, signed artifact hashes, installed package,
 all cluster and machine/container states, and selected Kubernetes context at
 execution time. Do not restart Container while any workload is running. If
 someone has installed either service in the meantime, stop and review it; do
@@ -694,7 +731,7 @@ installation operations. Save a checksum inventory of the bundled
 `cluster` tree before any action and compare it afterward.
 
 ```sh
-# After review, in this repository; no command below has been run as a repair.
+# Illustrative procedure; repeat all preflight checks before any future use.
 plugin_root=/opt/homebrew/Cellar/container/1.7.1/libexec/container-plugins
 artifact_root="$PWD/.local/171-upstream-services"
 backup_parent="$PWD/.local/cluster-plugin-backups"
