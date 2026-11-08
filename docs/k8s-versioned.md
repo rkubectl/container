@@ -575,3 +575,173 @@ bash scripts/k8s-versioned/validate.sh --kubernetes-version v1.36.1
 
 These results validate the bounded development contract above, not production,
 arbitrary CNI/images, multi-node recovery or future Container releases.
+
+### Container 1.7.1 — source integration in progress
+
+Upstream tag `1.7.1` resolves to `a15b46097aa4c2325da13c1fb5192b9274aab083`.
+Its cluster service owns newly created cluster records, while profiles created
+before 1.7 have no such record. The versioned helper retains snapshot-based
+listing for all recognized ownership labels and `load-image` for existing
+profiles and DRA workflows. Use `container cluster-versioned stop --name NAME`
+for pinned single-node profiles: the 1.7.1 `container stop` hides nodes with the
+`cluster` label. The DRA runner must use versioned `list --format json` and
+`stop --name` in place of `container list` and `container stop` for those
+nodes. This adaptation has not been applied to the DRA checkout.
+
+The Homebrew 1.7.1 installation inspected on macOS 27.2 lacked the upstream
+`container-core-clusters` and `cluster-hoststore` plugins. Its bundled `cluster`
+resource directory also lacked `cluster-shim`. `container cluster ls --nodes`
+failed with an unavailable XPC service even after restarting Container. Do not
+claim live compatibility from this source integration; service repair and the
+full validation gates remain outstanding. The default (non-shared) image path
+continues to use `load-image`; `--shared-image-store` requires the additional
+Linux arm64 shim, which has not been built or validated.
+
+#### VM-free source and build evidence — 2026-11-08
+
+- Host: macOS 27.2 (26B123), native arm64, Apple Swift 6.4.2,
+  Container CLI/server reported 1.7.1, `build.rosetta=false`.
+- `bash scripts/k8s-versioned/test.sh` passed 118 cluster-helper tests in
+  24 suites and 258 client API tests in 12 suites after the final changes.
+  An initial build failed on the removed `detectFQDN` API; restart now uses
+  the 1.7.1 system-configuration lookup and the reruns passed.
+- The release `cluster`, `container-core-clusters`, and `cluster-hoststore`
+  products built for arm64 with the release lockfile. Staged copies under
+  `.local/171-review` passed `codesign --verify --strict`. Their SHA-256 hashes
+  are respectively `3f635ef7c250365d9b78d38d558592a4c1708aa130f799c467bdefd25f95b9cc`,
+  `a05b4ae62310a508ec0a56c1184deef2f3186a8be7a25ee3738dd99e315af6df`, and
+  `e53182d0f2d63c059c0aac3fd45b0b69a82a5754c477767de0b084b7d68072ee`.
+  The helper identifies its source as an uncommitted merge. The service builds
+  embed upstream 1.7.1 commit metadata, but both came from the merged checkout;
+  notably `cluster-hoststore` depends on fork-modified `ContainerCluster`.
+  Thus that version string is not proof of pristine upstream provenance. These
+  copies are review artifacts and must not be used as the upstream repair.
+- Shell syntax and fork-only whitespace checks passed. The complete merge
+  whitespace check reports trailing whitespace already present in upstream
+  generated `cluster-shim` files; these were left unchanged. No live build,
+  signal, profile, alias-discovery, image-load, or restart gate has passed for
+  this update. Service repair and those gates remain required.
+
+#### Isolated upstream service candidates — 2026-11-08
+
+The earlier `.local/171-review/cluster-hoststore` candidate was built from the
+merged fork and links the fork's `ContainerCluster` target. It is retained for
+audit, not for the proposed service repair. Instead, an isolated source tree
+was extracted with `git archive 1.7.1` into `.local/upstream-1.7.1-source`.
+All 622 tagged blobs and executable modes matched the tag both before and after
+building. `swift build -c release --force-resolved-versions --product` built
+`container-core-clusters` and `cluster-hoststore` there. All 35 resolved pins
+matched their checkout revisions and every dependency checkout was clean.
+The locked Containerization revision is `baf212e5a8e432e539beee325050aa26443a154d`
+(0.54.0). The resulting arm64 candidates under `.local/171-upstream-services`
+are ad-hoc signed and passed strict signature verification:
+
+| Candidate | Binary SHA-256 | Config SHA-256 |
+| --- | --- | --- |
+| `container-core-clusters` | `7bdfadd34b78118d6c0cf5bf75e44a4320266643d158230c25ebb55572eaa674` | `4e5ebbf17304c1041f86abb6b4b411a2fa02f15b097c0d6a1c8b1868b280df7c` |
+| `cluster-hoststore` | `f5af4d6eec935789da38eb2ae5d96b58feb231b26c54ff37ede1ba41274d5d14` | `fb1599108273254fa63338822887ac6e673feef1ac86cec345db96c7e063901f` |
+
+Both report release 1.7.1 and commit `a15b460`; the matching configuration
+files compare byte-for-byte with the isolated tag. These are locally compiled
+artifacts, not Apple-signed release binaries. Neither has been installed or
+exercised as a live service. The evidence verifies source inputs and native
+build/signature, not reproducibility against an official package or runtime
+compatibility.
+
+#### Proposed host repair, pending review
+
+1. Prefer a corrected official 1.7.1 package containing all three artifacts. If
+   building a temporary local repair, use the exact upstream tag and locked
+   dependencies to build native macOS arm64 `container-core-clusters` and
+   `cluster-hoststore`. Record source commit, toolchain, binary architectures,
+   SHA-256 hashes, and `codesign --verify --strict` results before installing.
+2. Inspect the active install root and plugin directories immediately before
+   mutation. Stage and sign each binary plus its matching upstream `config.toml`
+   outside the active plugin directory. The 1.7.1 loader discovers
+   `<install-root>/libexec/container-plugins/<name>/config.toml` and
+   `<name>/bin/<name>`; for this host the install root was
+   `/opt/homebrew/Cellar/container/1.7.1`. Preserve any pre-existing destinations
+   in a timestamped backup outside the Cellar, then atomically install only
+   `container-core-clusters` and `cluster-hoststore`. Do not modify the bundled
+   `cluster` directory. These core service plugins are host runtime changes,
+   separate from the versioned helper installation.
+3. Before restarting services, inventory *all* nodes using the existing 1.6
+   versioned helper and ordinary containers separately, capture their states and
+   the selected kubeconfig context, and confirm no running workloads would be
+   interrupted. A service restart can stop nodes. Start the repaired services,
+   verify service discovery and `container cluster ls --nodes`, and compare
+   saved node states and context with the inventory. The new service only lists
+   recorded 1.7 clusters; the versioned snapshot list is needed for old nodes.
+4. Install the rebuilt versioned helper using the existing backup-preserving
+   installer, verify the bundled `cluster` tree is byte-for-byte unchanged, and
+   run the documented unit, native build, signal, existing-profile and fresh
+   two-version gates, including the alias. Restore initial states and context.
+   Roll back by stopping services only after checking workloads, preserving the
+   repair artifacts, restoring any backed-up plugin directories (or removing
+   only newly added directories), and restarting the previous service set.
+
+This plan has not been executed. Installing a shim into Apple's bundled cluster
+would change that protected tree and is outside this plan; shared-image-store
+requires a separate reviewed packaging approach.
+
+The following is a **proposed, unexecuted** repair procedure for the observed
+Homebrew layout. Recheck all paths, signed artifact hashes, installed package,
+all cluster and machine/container states, and selected Kubernetes context at
+execution time. Do not restart Container while any workload is running. If
+someone has installed either service in the meantime, stop and review it; do
+not replace it with this procedure. Run with no concurrent package or plugin
+installation operations. Save a checksum inventory of the bundled
+`cluster` tree before any action and compare it afterward.
+
+```sh
+# After review, in this repository; no command below has been run as a repair.
+plugin_root=/opt/homebrew/Cellar/container/1.7.1/libexec/container-plugins
+artifact_root="$PWD/.local/171-upstream-services"
+backup_parent="$PWD/.local/cluster-plugin-backups"
+for service in container-core-clusters cluster-hoststore; do
+  test ! -e "$plugin_root/$service" && test ! -L "$plugin_root/$service" || exit 1
+  codesign --verify --strict "$artifact_root/$service/bin/$service" || exit 1
+  lipo -verify_arch arm64 "$artifact_root/$service/bin/$service" || exit 1
+done
+printf '%s  %s\n' \
+  7bdfadd34b78118d6c0cf5bf75e44a4320266643d158230c25ebb55572eaa674 "$artifact_root/container-core-clusters/bin/container-core-clusters" \
+  f5af4d6eec935789da38eb2ae5d96b58feb231b26c54ff37ede1ba41274d5d14 "$artifact_root/cluster-hoststore/bin/cluster-hoststore" \
+  4e5ebbf17304c1041f86abb6b4b411a2fa02f15b097c0d6a1c8b1868b280df7c "$artifact_root/container-core-clusters/config.toml" \
+  fb1599108273254fa63338822887ac6e673feef1ac86cec345db96c7e063901f "$artifact_root/cluster-hoststore/config.toml" | shasum -a 256 -c || exit 1
+backup_dir=$(mktemp -d "$backup_parent/1.7.1-services.XXXXXX")
+stage_dir=$(mktemp -d "$plugin_root/.service-repair.XXXXXX")
+printf 'backup: %s\nstage: %s\n' "$backup_dir" "$stage_dir"
+printf '%s\n' "$backup_dir" > "$stage_dir/backup-location"
+printf '%s\n' absent > "$backup_dir/container-core-clusters.before"
+printf '%s\n' absent > "$backup_dir/cluster-hoststore.before"
+for service in container-core-clusters cluster-hoststore; do
+  ditto "$artifact_root/$service" "$stage_dir/$service"
+  codesign --verify --strict "$stage_dir/$service/bin/$service" || exit 1
+done
+# Recheck both destination paths are still absent immediately before moving.
+for service in container-core-clusters cluster-hoststore; do
+  test ! -e "$plugin_root/$service" && test ! -L "$plugin_root/$service" || exit 1
+done
+for service in container-core-clusters cluster-hoststore; do
+  mv -n "$stage_dir/$service" "$plugin_root/$service" || exit 1
+  test ! -e "$stage_dir/$service" || exit 1
+done
+```
+
+Record the printed backup and staging paths. If either move or subsequent
+verification fails, preserve both the original `absent` receipts and any
+installed candidate in that backup directory. After ensuring no workloads
+are running, stop services while the candidate plugins are still discoverable,
+move each installed candidate directory into the backup rather than deleting
+it, and start the prior service set. Check all saved states, the selected
+context, and the bundled `cluster` checksum inventory. A change to either
+pre-existing destination, or any running workload, invalidates this recipe and
+requires a fresh review.
+
+The current `install.sh` embeds `git rev-parse HEAD`. During an uncommitted
+merge that is the *pre-merge* commit, so do not use it to label the new helper.
+After source review, first create the merge commit and rebuild with that clean
+commit as metadata, or explicitly label a dirty build and record a cryptographic
+source tree/diff digest. Do not install a helper falsely identifying the old
+commit as its complete source. The staged review helper already uses the
+explicit `uncommitted-merge` label; it is not an installation or live proof.

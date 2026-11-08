@@ -52,6 +52,7 @@ public struct ClusterCommand: AsyncParsableCommand {
             ClusterList.self,
             ClusterLoadImage.self,
             ClusterStart.self,
+            ClusterStop.self,
             ClusterWriteConfig.self,
         ],
         aliases: ["k8s-versioned"]

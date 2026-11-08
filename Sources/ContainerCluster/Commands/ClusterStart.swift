@@ -17,6 +17,7 @@
 import ArgumentParser
 import ContainerAPIClient
 import ContainerLog
+import ContainerPersistence
 import ContainerResource
 import ContainerizationError
 import Foundation
@@ -55,7 +56,8 @@ public struct ClusterStart: AsyncParsableCommand {
         try await ClusterHelper.waitForReady(containerId: name, client: client, log: log)
 
         // A restart is successful only after the sanitized host configuration is written.
-        let fqdn = await ClusterHelper.detectFQDN(name: name)
+        let systemConfig: ContainerSystemConfig = try await ClientHealthCheck.loadContainerSystemConfig()
+        let fqdn = ClusterHelper.fqdn(for: name, domain: systemConfig.dns.domain)
         let rawConfig = try await ClusterHelper.fetchConfig(containerId: name, client: client, log: log)
         let config = try await ClusterHelper.transformConfig(rawConfig, containerId: name, fqdn: fqdn, client: client)
         try ClusterHelper.mergeConfig(config, containerId: name, log: log)

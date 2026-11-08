@@ -45,7 +45,7 @@ image=docker.io/library/busybox:1.36.1
 probe_image=${K8S_VERSIONED_PROBE_IMAGE:-busybox:1.36.1}
 
 snapshot() {
-    container list --all --format json | jq -c --arg id "$1" '[.[] | select(.id == $id)]'
+    container "$helper_command" list --format json | jq -c --arg id "$1" '[.[] | select(.id == $id)]'
 }
 state() { snapshot "$1" | jq -r 'if length == 0 then "missing" else .[0].status.state end'; }
 assert_native() {
@@ -55,10 +55,10 @@ assert_native() {
         .labels["com.apple.container.resource.role"] == "control-plane,worker")' >/dev/null
 }
 stop_profile() {
-    if [[ $(state "$1") == running ]]; then container stop "$1"; fi
+    if [[ $(state "$1") == running ]]; then container "$helper_command" stop --name "$1"; fi
 }
 # Never stop an unrelated running Kubernetes profile to make room for a test.
-other_running=$(container list --all --format json | jq -r --arg p136 "$profile136" --arg p137 "$profile137" '
+other_running=$(container "$helper_command" list --format json | jq -r --arg p136 "$profile136" --arg p137 "$profile137" '
     .[] | select(.status.state == "running" and .id != $p136 and .id != $p137) |
     select(.configuration.labels["com.apple.container.plugin"] == "cluster" or .configuration.labels["com.apple.container.plugin"] == "k8s" or .configuration.labels["com.apple.container.plugin"] == "rosettaless-k8s") | .id')
 [[ -z "$other_running" ]] || { printf 'Stop unrelated Kubernetes profiles explicitly before validation: %s\n' "$other_running" >&2; exit 1; }
