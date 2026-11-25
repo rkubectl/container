@@ -312,6 +312,27 @@ Check System Settings > Privacy & Security > Local Network for
 privacy controls or treat guest-only success as a passing host-network test.
 Repeat the complete validation after resolving the host access problem.
 
+### Kubernetes v1.36.4 validation (2026-11-25)
+
+Container 1.7.1 from Homebrew `1.7.1_2` passed 376 Swift tests and installed
+the arm64 helper from source `fa684ee032ae8351c3dc018d4f21ea2f04aace28`.
+Both aliases resolved to the same signed binary and reported v1.36.4 as the
+creation default. The installer backed up the previous helper at
+`.local/cluster-plugin-backups/1.7.1.xjeSMC`.
+
+The retained `k8s-versioned-171-validation-136` profile restarted as v1.36.1
+through the `k8s-versioned` alias. The primary alias created a fresh
+`dra-validation-1364` profile with `rosetta=false` and passed
+`validate.sh --kubernetes-version v1.36.4`. The gate covered image loading,
+two restarts with persistent workload state, DNS and Service traffic,
+stale kube-proxy endpoint recovery, and an already-running `start`. Logs
+are under `.local/1.36.4-adoption-20261125/`.
+
+The separate device-plugin lifecycle matrix passed on v1.36.4 and v1.37.0.
+The new profile was left stopped. The original profile states, builder,
+runtime properties, selected kubeconfig context, and bundled `cluster` file
+hashes matched the preflight inventory.
+
 ## Updating from an upstream release
 
 Start from a clean `k8s-versioned` branch and use an explicit release tag. Merge
