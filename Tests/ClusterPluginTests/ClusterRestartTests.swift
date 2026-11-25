@@ -37,7 +37,7 @@ struct ClusterRestartTests {
         return try JSONDecoder().decode(ContainerConfiguration.self, from: Data(json.utf8))
     }
 
-    @Test(arguments: ["v1.36.1", "v1.37.0"])
+    @Test(arguments: ["v1.36.1", "v1.36.4", "v1.37.0"])
     func supportedPinnedProfiles(version: String) throws {
         #expect(try ClusterHelper.validateRestartConfiguration(configuration(version: version)) == version)
     }

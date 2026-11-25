@@ -78,9 +78,9 @@ private func makeWorker(_ id: String, cpus: Int = max(fixtureDefaultCPUs / 2, 1)
 @Suite("ClusterHelper versioned node images")
 struct VersionedNodeImageTests {
     @Test func v136ImageIsPinned() throws {
-        let image = try ClusterHelper.nodeImage(for: "v1.36.1")
+        let image = try ClusterHelper.nodeImage(for: "v1.36.4")
 
-        #expect(image.starts(with: "docker.io/kindest/node:v1.36.1@sha256:"))
+        #expect(image == "docker.io/kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed")
     }
 
     @Test func v137ImageIsPinned() throws {

@@ -11,7 +11,8 @@ binary and resources. Upstream 1.7.1 still
 provisions nodes with Rosetta enabled.
 
 `container cluster-versioned create` always provisions with Rosetta disabled. It
-supports pinned `kindest/node` images for Kubernetes v1.36.1 and v1.37.0,
+defaults to the pinned `kindest/node` image for Kubernetes v1.36.4. It also
+supports the pinned v1.36.1 and v1.37.0 images,
 passes the selected version to kubeadm, persists the kubeadm configuration for
 restarts, and incorporates upstream's normalized image export for short local
 image names. Upstream's CNI options, configured iptables backend, actual-image
@@ -110,13 +111,13 @@ Upstream's supported recovery is to delete and recreate a stopped cluster.
 This does not remove the underlying Container runtime's ability to restart a VM.
 
 We keep **`container cluster-versioned start`** because development switches
-serially between two pinned Kubernetes versions. Recreating a cluster discards
+serially between pinned Kubernetes profiles. Recreating a cluster discards
 its Kubernetes objects, locally imported images and validation state. Restart
 lets us preserve and test that state across sessions.
 
 This is a narrower contract, not a claim that arbitrary clusters are
 restart-safe: a local single-node control-plane/worker, native linux/arm64,
-default kindnet, and one of the two pinned image digests. It is suitable for
+default kindnet, and one of the pinned image digests. It is suitable for
 disposable development, not production or high-availability recovery.
 
 The implementation addresses the specific hazards rather than simply
@@ -195,7 +196,7 @@ Testing macro discovery. It does not change global toolchain settings.
 ## Create and switch profiles
 
 ```sh
-container cluster-versioned create --name my-k8s-136 --kubernetes-version v1.36.1
+container cluster-versioned create --name my-k8s-136 --kubernetes-version v1.36.4
 container stop my-k8s-136
 container cluster-versioned create --name my-k8s-137 --kubernetes-version v1.37.0
 container stop my-k8s-137
@@ -216,11 +217,14 @@ bash scripts/k8s-versioned/validate.sh
 
 This needs only this repository, the installed helper, `container`, `kubectl`,
 `jq`, image-registry access and sufficient memory. It creates or reuses
-`k8s-versioned-validation-136` and `k8s-versioned-validation-137` serially
+`k8s-versioned-validation-1364` and `k8s-versioned-validation-137` serially
 with 2 CPUs/4 GiB each. Fixtures in `k8s-versioned-validation` comprise a
 persistent marker ConfigMap, an HTTP Deployment/Service and temporary probes.
 The script uses a temporary kubeconfig; the shared host kubeconfig and selected
 context are unaffected.
+
+Pass `--kubernetes-version v1.36.1` to exercise the legacy profile separately.
+Its image digest remains supported by `start` so saved profiles can restart.
 
 The probes use a short image name with `imagePullPolicy: Never`, so a successful
 probe also verifies CRI name normalization. To exercise the 1.6.0 host build

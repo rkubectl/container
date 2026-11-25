@@ -22,8 +22,8 @@ helper_command=${K8S_VERSIONED_COMMAND:-cluster-versioned}
 [[ "$helper_command" == cluster-versioned || "$helper_command" == k8s-versioned ]] || { printf 'Unsupported helper command: %s\n' "$helper_command" >&2; exit 2; }
 validation_version=both
 if [[ $# != 0 ]]; then
-    if [[ $# != 2 || $1 != --kubernetes-version || ( $2 != v1.36.1 && $2 != v1.37.0 ) ]]; then
-        printf 'Usage: bash scripts/k8s-versioned/validate.sh [--kubernetes-version v1.36.1|v1.37.0]\n' >&2
+    if [[ $# != 2 || $1 != --kubernetes-version || ( $2 != v1.36.1 && $2 != v1.36.4 && $2 != v1.37.0 ) ]]; then
+        printf 'Usage: bash scripts/k8s-versioned/validate.sh [--kubernetes-version v1.36.1|v1.36.4|v1.37.0]\n' >&2
         exit 2
     fi
     validation_version=$2
@@ -36,7 +36,13 @@ server_version=$(container system status | awk '$1 == "server.version" {print $2
 helper_version=$(container "$helper_command" --version | awk '{print $3}')
 [[ "$helper_version" == "${upstream_version}-k8s-versioned" ]] || { printf 'Rebuild helper for Container %s; found %s\n' "$upstream_version" "$helper_version" >&2; exit 1; }
 container "$helper_command" start --help >/dev/null
-profile136=${K8S_VERSIONED_V136_CLUSTER:-k8s-versioned-validation-136}
+version136=v1.36.4
+default_profile136=k8s-versioned-validation-1364
+if [[ "$validation_version" == v1.36.1 ]]; then
+    version136=v1.36.1
+    default_profile136=k8s-versioned-validation-136
+fi
+profile136=${K8S_VERSIONED_V136_CLUSTER:-$default_profile136}
 profile137=${K8S_VERSIONED_V137_CLUSTER:-k8s-versioned-validation-137}
 [[ "$profile136" != "$profile137" ]] || { printf 'Profile names must differ.\n' >&2; exit 1; }
 ns=k8s-versioned-validation
@@ -147,8 +153,8 @@ check_profile() {
     container "$helper_command" start --name "$profile"
     stop_profile "$profile"
 }
-if [[ "$validation_version" == both || "$validation_version" == v1.36.1 ]]; then
-    check_profile "$profile136" v1.36.1 "$profile137"
+if [[ "$validation_version" == both || "$validation_version" == "$version136" ]]; then
+    check_profile "$profile136" "$version136" "$profile137"
 fi
 if [[ "$validation_version" == both || "$validation_version" == v1.37.0 ]]; then
     check_profile "$profile137" v1.37.0 "$profile136"

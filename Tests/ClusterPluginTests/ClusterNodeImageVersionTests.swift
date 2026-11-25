@@ -33,7 +33,7 @@ struct ClusterNodeImageVersionTests {
 
     @Test
     func defaultImageStillResolves() throws {
-        #expect(try ClusterConfiguration.kubernetesVersion(nodeImage: ClusterHelper.nodeImage) == "v1.36.1")
+        #expect(try ClusterConfiguration.kubernetesVersion(nodeImage: ClusterHelper.nodeImage) == "v1.36.4")
     }
 
     @Test

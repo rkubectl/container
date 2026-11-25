@@ -58,7 +58,7 @@ public struct ClusterCreate: AsyncParsableCommand {
         name: .long,
         help: "Kubernetes version (supported: \(ClusterHelper.supportedNodeImages.keys.sorted().joined(separator: ", ")))"
     )
-    var kubernetesVersion: String = "v1.36.1"
+    var kubernetesVersion: String = ClusterHelper.defaultKubernetesVersion
 
     @Option(help: "Explicit node image reference; overrides --kubernetes-version")
     var nodeImage: String?
