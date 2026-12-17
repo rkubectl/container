@@ -358,7 +358,7 @@ git status --short
 git fetch origin k8s-versioned
 git merge --ff-only origin/k8s-versioned
 previous=$(cat scripts/k8s-versioned/upstream-version)
-next=1.6.1  # substitute the NEW_TAG
+next=1.8.0  # substitute the NEW_TAG
 bash scripts/k8s-versioned/update.sh "$next"
 git diff "$previous" "$next" -- Sources/ContainerCluster Sources/Plugins/Cluster \
   Tests/ClusterPluginTests Package.swift Package.resolved
@@ -403,9 +403,14 @@ Review these invariants explicitly:
 Then run the gates:
 
 ```sh
-git diff --check
-bash -n scripts/k8s-versioned/{update,install,test,build-smoke,signal-smoke,validate}.sh
+git diff --check "$next"
+for script in scripts/k8s-versioned/*.sh; do bash -n "$script" || exit 1; done
 bash scripts/k8s-versioned/test.sh
+# install.sh embeds HEAD. Commit the reviewed source locally before building.
+git add Sources/ContainerCluster Sources/Plugins/Cluster Tests/ClusterPluginTests \
+  scripts/k8s-versioned docs/k8s-versioned.md AGENTS.md
+git status
+git commit -m "Merge Container $next for native versioned Kubernetes"
 # Upgrade the Homebrew host separately if CLI/server is still older.
 # Inspect `container system status`; service restarts can affect other VMs.
 bash scripts/k8s-versioned/install.sh
@@ -416,18 +421,14 @@ K8S_VERSIONED_PROBE_IMAGE=k8s-versioned-validation:local \
 # Repeat with fresh profile names when provisioning changes (example above).
 ```
 
-Record the upstream tag/commit, toolchain, host version, actual unit/live
-results and limitations below. Stage resolved source, scripts and evidence,
-then commit the merge and push normally:
+Record the upstream tag and commit, toolchain, host version, actual unit and
+live results, and limitations below. Keep the installed source commit in the
+record. Rebuild and repeat affected checks if any compiled sources change.
 
 ```sh
-git add Sources/ContainerCluster Sources/Plugins/Cluster Tests/ClusterPluginTests \
-  scripts/k8s-versioned docs/k8s-versioned.md AGENTS.md
-git status
-git commit -m "Merge Container NEW_TAG and validate native Kubernetes restarts"
+git add docs/k8s-versioned.md
+git commit -m "Record Container $next native validation"
 git push origin k8s-versioned
-# Rebuild after committing so installed metadata names that commit.
-bash scripts/k8s-versioned/install.sh
 git status --short
 ```
 
@@ -437,6 +438,55 @@ available after preserving any new work needed. Keep the recovery branch;
 do not reset or force-push the maintained branch to roll back an adopted release.
 
 ## Recorded validation
+
+### Container 1.8.0 — 2026-12-17
+
+Upstream tag `1.8.0` at `762220b3d13518565d5388996175ecc41b05d2f7` was
+merged into `k8s-versioned` at `7b8465daf82f8fd7b1643e382574e71eb2d602ae`.
+The release manifest and lockfile match upstream. The host ran macOS 27.3
+(26C62), arm64, Swift 6.4.4 and Homebrew Container 1.8.0 (CLI and server).
+
+- `test.sh` passed 133 cluster and 270 API client tests. The fork diff
+  passed whitespace checks. Two trailing spaces in the upstream welcome
+  workflow were left as released.
+- `install.sh` installed the helper under
+  `/opt/homebrew/libexec/container-plugins/cluster-versioned` through the
+  Homebrew symlink. The previous helper is in
+  `.local/cluster-plugin-backups/1.8.0.B8qA1R/cluster-versioned`.
+  Both commands discovered `start` and reported `1.8.0-k8s-versioned`
+  (`7b8465d`). They share one arm64 executable that passed strict
+  signature verification. The bundled Apple cluster plugin hashes matched.
+- On the first `build-smoke.sh` run, Container recreated the stopped builder
+  and the client timed out waiting for `containerCreate`. Once the new
+  builder was present, the native COPY/RUN and execution checks passed.
+  `signal-smoke.sh` delivered SIGTERM to the guest trap (exit 42).
+  The builder retained shim 0.13.3. Its 4 CPUs and 5 GiB were restored
+  after creation at 2 CPUs and 2 GiB. The old `--debug` flag stayed off
+  per the 1.8.0 default. Builder cache reuse was not verified.
+
+All `validate.sh` runs used `K8S_VERSIONED_PROBE_IMAGE=k8s-versioned-validation:local`
+and explicit profile names. Each row passed local image loading, two restarts
+with a stable marker UID, DNS and Service traffic, forced stale kube-proxy
+recovery and already-running start.
+
+| Command | Profile | Kubernetes | Initial state |
+| --- | --- | --- | --- |
+| `cluster-versioned` | `k8s-versioned-180-validation-1364` | v1.36.4 | New |
+| `cluster-versioned` | `k8s-versioned-180-validation-137` | v1.37.0 | New |
+| `k8s-versioned` | `k8s-versioned-180-validation-1364` | v1.36.4 | Reused |
+| `k8s-versioned` | `k8s-versioned-171-validation-137` | v1.37.0 | Saved from 1.7.1 |
+| `cluster-versioned` | `k8s-versioned-171-validation-136` | v1.36.1 | Saved from 1.7.1 |
+
+The last run used `--kubernetes-version v1.36.1`. The host's `kubectl` v1.38.0
+warned that v1.36 servers exceed its supported one-minor skew. These are
+observed results with that client. The fresh v1.36.4 temporary kubeconfig
+had mode `0600`.
+
+All six original profiles, both new test profiles and the builder ended
+stopped on linux/arm64 with Rosetta disabled. Machine inventory, runtime
+properties and selected context `dra-validation-advanced-137` were unchanged.
+DRA and other workload profiles were left alone. These checks cover the
+single-node helper only. Logs and inventories are in `.local/1.8.0.VXE3BR/`.
 
 ### Container 1.6.1 — 2026-10-24, primary command and alias passed
 
