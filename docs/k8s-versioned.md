@@ -2,12 +2,12 @@
 
 The `k8s-versioned` branch maintains a native arm64 Kubernetes development
 helper alongside Apple's upstream `container cluster` plugin. Its upstream baseline
-is **Container 1.7.1**, recorded in
+is **Container 1.8.0**, recorded in
 [`scripts/k8s-versioned/upstream-version`](../scripts/k8s-versioned/upstream-version).
 The primary command is **`container cluster-versioned`**, following upstream's
 1.6.1 and later terminology without overriding its bundled `container cluster` command.
 **`container k8s-versioned` remains a compatibility alias** to the same
-binary and resources. Upstream 1.7.1 still
+binary and resources. Upstream 1.8.0 still
 provisions nodes with Rosetta enabled.
 
 `container cluster-versioned create` always provisions with Rosetta disabled. It
@@ -17,6 +17,19 @@ passes the selected version to kubeadm, persists the kubeadm configuration for
 restarts, and incorporates upstream's normalized image export for short local
 image names. Upstream's CNI options, configured iptables backend, actual-image
 version parser and kubeconfig security fix are incorporated.
+
+## Container 1.8.0
+
+[Container 1.8.0](https://github.com/apple/container/releases/tag/1.8.0)
+pins Containerization 0.60.1. Cluster creation now falls back to legacy
+iptables when the nft mangle table is unavailable and checks for existing
+TCPMSS rules before adding them. Validate fresh nodes as well as saved nodes.
+
+Creation, guarded restart and config export use upstream's kubeconfig merge.
+It accepts blank files and writes the merged config atomically with mode
+`0600`, addressing [GHSA-wjrx-pwwp-2xw3](https://github.com/apple/container/security/advisories/GHSA-wjrx-pwwp-2xw3).
+The same permissions apply when removing a cluster entry. Installing the
+helper alone leaves existing kubeconfig files untouched.
 
 ## Container 1.6.1 relevance and command migration
 
@@ -197,9 +210,9 @@ Testing macro discovery. It does not change global toolchain settings.
 
 ```sh
 container cluster-versioned create --name my-k8s-136 --kubernetes-version v1.36.4
-container stop my-k8s-136
+container cluster-versioned stop --name my-k8s-136
 container cluster-versioned create --name my-k8s-137 --kubernetes-version v1.37.0
-container stop my-k8s-137
+container cluster-versioned stop --name my-k8s-137
 container cluster-versioned start --name my-k8s-136
 ```
 
@@ -376,7 +389,7 @@ Review these invariants explicitly:
   legacy alias; never replace upstream `cluster`. Preserve previous versions
   of our extension before installing a replacement.
 - Use upstream's actual-image version parser. Our default-image test expects
-  v1.36.1, not upstream's v1.35.5. Resolve bootstrap signatures without a
+  v1.36.4. Resolve bootstrap signatures without a
   duplicate `nodeImage` argument or losing the custom CNI option.
 - Preserve restart endpoint repair and failure checks. Reconsider the approach
   when upstream changes kind bootstrap, networking, schema or plugin discovery.

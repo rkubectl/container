@@ -13,10 +13,11 @@ fixtures are under `scripts/k8s-versioned/`; no other repository is required.
 - Work on `k8s-versioned`. Preserve its history by merging an explicit upstream
   release tag; do not force-push or reset the maintained branch.
 - The current upstream baseline is in `scripts/k8s-versioned/upstream-version`.
-- Keep Rosetta disabled. Preserve pinned v1.36.1/v1.37.0 profiles, the persisted
-  `/kind/kubeadm.conf` plus `/etc/kubernetes/kubeadm-config.yaml`, canonical CRI
-  image names, and upstream kubeconfig
-  sanitization. Retain `start` only with its restricted restart contract.
+- Keep Rosetta disabled. Preserve pinned v1.36.1/v1.36.4/v1.37.0 profiles,
+  both persisted configs (`/kind/kubeadm.conf` and
+  `/etc/kubernetes/kubeadm-config.yaml`), canonical CRI image names, and
+  upstream kubeconfig sanitization and owner-only writes.
+  Retain `start` only with its restricted restart contract.
 - Run `bash scripts/k8s-versioned/test.sh`, install the matching helper, and run
   `bash scripts/k8s-versioned/validate.sh` before claiming a release compatible.
   These live checks change only the named local development profiles.
